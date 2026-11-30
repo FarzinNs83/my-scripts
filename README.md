@@ -349,14 +349,68 @@ The player-to-Iran leg stays domestic, and the international hop uses the
 Iran datacenter's link, which is usually more stable than a home ISP's.
 Each leg is encrypted once.
 
+#### Install: tunnel from Iran to the kharej
+
+Iran finds the kharej through a **token** that the kharej prints. Nothing
+else connects the two servers: no SSH, no shared files.
+
+**Step 1: on the kharej** (the server outside Iran):
+
 ```bash
-# 1. on the kharej: the link's server end; prints a one-line token
-bash game-setup.sh link
-# 2. on the Iran server (copy the script over if Iran cannot reach GitHub)
-bash game-setup.sh bridge --token <token> --domain game.example.com --download
-# 3. players are managed on Iran from now on
-gamectl add ali
+bash <(curl -Ls https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/game-setup.sh) link
 ```
+
+- It installs AmneziaWG, picks a random free link port and creates the
+  `awg-link` keys. At the end it prints the **link port** and a one-line
+  **token**. Copy both.
+- The token holds the kharej's public IPv4 (detected automatically), the
+  link port, both link keys and the AmneziaWG parameters. If Iran should
+  reach the kharej by another IP or a domain, pass
+  `--endpoint <ip-or-domain>`. Fixed port: `--port <n>`. If UDP between
+  the servers is blocked: add `--faketcp`.
+- Open the link port for **UDP and TCP** in the kharej provider's firewall
+  (ufw/firewalld are opened by the script).
+- Lost the token? `gamectl link` on the kharej prints it again.
+
+**Step 2: on the Iran server.** Point the player domain (for example
+`game.example.com`) at the **Iran** server's IP first, DNS only, with no
+CDN proxy:
+
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/game-setup.sh) \
+  bridge --token <token> --domain game.example.com --download
+```
+
+- If Iran cannot reach GitHub, copy `game-setup.sh` over and run
+  `bash game-setup.sh bridge --token <token> --domain game.example.com`.
+- Iran reads the token, brings up `awg-link` to the kharej and waits for
+  the handshake. It then starts the players' server on its own random UDP
+  port (printed). Open that port for UDP in the Iran provider's firewall.
+- No handshake? Check the kharej firewall, or switch the link to fake TCP:
+  `gamectl mode faketcp`.
+
+**Step 3: check, then add players on Iran:**
+
+```bash
+gamectl status          # both tunnels; the exit country must be outside Iran
+gamectl add ali         # player config + QR (Windows/WireSock: --apps "cs2")
+```
+
+Players are managed only on the Iran server from now on.
+
+#### Uninstall
+
+Run it on **each** server (Iran and kharej both). It removes that server's
+tunnels, players, NAT/routing rules, download service and state. The
+amneziawg packages stay installed.
+
+```bash
+gamectl uninstall            # asks first; add --yes to skip the question
+# or, without gamectl:
+bash <(curl -Ls https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/game-setup.sh) --uninstall
+```
+
+#### Details
 
 - The token carries the kharej address and port, both link keys and the
   AmneziaWG parameters, so no SSH is needed between the servers. It

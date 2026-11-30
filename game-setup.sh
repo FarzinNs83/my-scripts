@@ -148,7 +148,8 @@ Commands (same as gamectl):
                       players stay connected
   link                on the kharej: print the token again
   uninstall [--yes]   remove the server, link, players, NAT and routing rules
-                      and state; the amneziawg packages stay installed
+                      and state; the amneziawg packages stay installed.
+                      Also `bash game-setup.sh --uninstall` (works with curl)
 
 In the Iran layout players are managed on the Iran server.
 Clients: AmneziaVPN or AmneziaWG, or WireSock on Windows. Import the .conf
@@ -179,6 +180,8 @@ parse_args() {
       --faketcp) FAKETCP=1; shift ;;
       --apps) APPS=${2:?}; shift 2 ;;
       --yes) YES=1; shift ;;
+      --uninstall) CMD=uninstall; shift ;; # for the one-line curl install
+
       -h | --help) CMD=help; shift ;;
       -*) die "Unknown option: $1 (see --help)" ;;
       *) if [[ -z $CMD ]]; then CMD=$1; else NAME=$1; fi; shift ;;
