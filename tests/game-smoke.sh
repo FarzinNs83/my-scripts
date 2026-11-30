@@ -24,6 +24,38 @@ for bad in "--port 0" "--port 65536" "--port 80" "--port 443" "--port 00080" "--
   if (parse_args $bad) 2> /dev/null; then echo "accepted: $bad" >&2; exit 1; fi
 done
 
+parse_args apps ali --apps 'cs2, C:\Games\Valo (x86)\valorant.exe'
+[[ $CMD == apps && $NAME == ali && $APPS == 'cs2, C:\Games\Valo (x86)\valorant.exe' ]]
+for bad in 'a;b' 'a$(id)' 'a"b' "a'b" $'cs2\nDNS = 6.6.6.6'; do
+  if (CMD="" NAME="" APPS=""; parse_args apps ali --apps "$bad") 2> /dev/null; then echo "accepted apps: $bad" >&2; exit 1; fi
+done
+CMD="" NAME="" APPS=""
+
+# WireSock app list: written into [Peer] as #@ws:, replaced and cleared by `apps`, hidden from the QR
+(
+  CLIENTS_DIR=$(mktemp -d) SERVER_CONF=$(mktemp)
+  trap 'rm -rf "$CLIENTS_DIR" "$SERVER_CONF"' EXIT
+  printf '[Interface]\nPrivateKey = k\nJc = 4\nH1 = 9\n' > "$SERVER_CONF"
+  awg() { cat > /dev/null; echo PUB; } # reads stdin, or pipefail sees sed's SIGPIPE
+  qrencode() { cat; }
+  ENDPOINT=game.example.com PORT=41234 APPS="cs2, valorant"
+  write_client ali 10.66.66.2 priv psk
+  f="$CLIENTS_DIR/ali.conf"
+  [[ $(tail -n 1 "$f") == '#@ws:AllowedApps = cs2, valorant' ]]
+  [[ $(sed -n '/^H1 = /,/^\[Peer\]/p' "$f" | grep -c '^S[34] = 0$') == 2 ]]
+  # repair adds S3/S4 to an older config once, right after H4
+  old=$(mktemp); printf 'H4 = 7\n\n[Peer]\n' > "$old"
+  for _ in 1 2; do grep -q '^S3 = ' "$old" || sed -i '/^H4 = /a S3 = 0\nS4 = 0' "$old"; done
+  [[ $(cat "$old") == $'H4 = 7\nS3 = 0\nS4 = 0\n\n[Peer]' ]]; rm -f "$old"
+  APPS=discord NAME=ali
+  qr=$(cmd_apps)
+  [[ $(grep -c '^#@ws:AllowedApps' "$f") == 1 && $(tail -n 1 "$f") == '#@ws:AllowedApps = discord' ]]
+  if grep -q AllowedApps <<< "$(cmd_qr)"; then echo 'app list in QR' >&2; exit 1; fi
+  APPS="" qr=$(cmd_apps)
+  if grep -q AllowedApps "$f"; then echo 'app list not cleared' >&2; exit 1; fi
+  grep -qxF 'PersistentKeepalive = 25' "$f"
+)
+
 for reserved in 80 443 00080 00443; do
   if (PORT=$reserved; pick_port) 2> /dev/null; then echo "reserved listener: $reserved" >&2; exit 1; fi
 done

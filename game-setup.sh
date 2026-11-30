@@ -30,7 +30,9 @@
 #    bash <(curl -Ls https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/game-setup.sh)
 #    gamectl add ali | remove ali | show ali | download ali | list | status | repair | uninstall
 #
-#  Clients: AmneziaVPN or AmneziaWG (Android, iOS, Windows, macOS, Linux).
+#  Clients: AmneziaVPN or AmneziaWG (Android, iOS, Windows, macOS, Linux), or
+#  WireSock on Windows (AmneziaWG 2.0 configs, plus per-app tunneling via
+#  `gamectl apps <name> --apps "<games>"`).
 #  Import the .conf file or scan the QR code that `gamectl show` prints.
 # =============================================================================
 set -Eeuo pipefail
@@ -90,6 +92,7 @@ FAKETCP=0
 DNS="1.1.1.1, 8.8.8.8"
 MTU=1280 # fits Iranian mobile networks; games send small packets anyway
 YES=0
+APPS="" # WireSock per-app tunneling (#@ws:AllowedApps); empty = all apps
 
 say() { printf '[+] %s\n' "$*"; }
 warn() { printf '[!] %s\n' "$*" >&2; }
@@ -121,6 +124,10 @@ Options:
                           (default: 10.66.66 direct, 10.68.68 through Iran)
       --dns "<ip>, <ip>"  DNS for players (default: 1.1.1.1, 8.8.8.8)
       --token <t>         for `bridge`: the token `link` printed on the kharej
+      --apps "<list>"     for `add` / `apps`: WireSock tunnels only these
+                          Windows apps (comma-separated process names or
+                          full paths, e.g. "cs2, valorant"); other clients
+                          ignore it and tunnel everything
       --faketcp           for `link`: Iran starts on fake TCP (phantun) instead
                           of UDP. The kharej always takes both on the same port
                           (open it for UDP and TCP), so Iran can switch any time
@@ -132,6 +139,7 @@ Commands (same as gamectl):
   remove <name>       delete a player
   show <name>         print a player's config and QR code again
   qr <name>           compact config QR for scanning inside AmneziaWG
+  apps <name>         set (--apps "<list>") or clear the WireSock app list
   list                players, their IPs and last handshake
   status              link and player server state (awg show)
   repair              update routing/firewall and client configs, keeping keys
@@ -143,7 +151,8 @@ Commands (same as gamectl):
                       and state; the amneziawg packages stay installed
 
 In the Iran layout players are managed on the Iran server.
-Clients: AmneziaVPN or AmneziaWG. Import the .conf or scan the QR code.
+Clients: AmneziaVPN or AmneziaWG, or WireSock on Windows. Import the .conf
+or scan the QR code.
 Player configs are kept in /etc/game-setup/clients/<name>.conf.
 EOF
 }
@@ -168,6 +177,7 @@ parse_args() {
       --dns) DNS=${2:?}; shift 2 ;;
       --token) TOKEN_IN=${2:?}; shift 2 ;;
       --faketcp) FAKETCP=1; shift ;;
+      --apps) APPS=${2:?}; shift 2 ;;
       --yes) YES=1; shift ;;
       -h | --help) CMD=help; shift ;;
       -*) die "Unknown option: $1 (see --help)" ;;
@@ -179,6 +189,8 @@ parse_args() {
   [[ -z $ENDPOINT || $ENDPOINT =~ ^[A-Za-z0-9.-]+$ ]] || die "Invalid endpoint: $ENDPOINT"
   [[ $DNS =~ ^[0-9a-fA-F.:,\ ]+$ ]] || die "Invalid DNS list: $DNS"
   [[ -z $TOKEN_IN || $TOKEN_IN =~ ^[A-Za-z0-9+/=]+$ ]] || die "Invalid token (copy it again from the kharej)"
+  local apps_re='^[A-Za-z0-9 ._,:()\/+-]+$' # written into the client config: no newline, quote or $
+  [[ -z $APPS || ($APPS =~ $apps_re && ${#APPS} -le 500) ]] || die "Invalid --apps list (process names or paths, comma-separated): $APPS"
   [[ -z $NAME || $NAME =~ ^[A-Za-z0-9_-]{1,32}$ ]] || die "Player names: letters, digits, _ and -, up to 32"
   return 0
 }
@@ -679,6 +691,7 @@ cmd_repair() {
     for f in "$CLIENTS_DIR"/*.conf; do
       [[ -f $f ]] || continue
       sed -i "s|^AllowedIPs = .*|AllowedIPs = 0.0.0.0/0, ::/0|; s|^Endpoint = .*|Endpoint = ${ENDPOINT}:${PORT}|; s|^DNS = .*|DNS = ${DNS}|" "$f"
+      grep -q '^S3 = ' "$f" || sed -i '/^H4 = /a S3 = 0\nS4 = 0' "$f"
     done
     if [[ $DOWNLOAD == 1 || -f $DOWNLOAD_ENV ]]; then setup_downloads; fi
   fi
@@ -692,9 +705,13 @@ write_client() { # <name> <ip> <private key> <psk>
   {
     printf '[Interface]\nPrivateKey = %s\nAddress = %s/32\nDNS = %s\nMTU = %s\n' "$3" "$2" "$DNS" "$MTU"
     grep -E '^(Jc|Jmin|Jmax|S1|S2|H[1-4]) = ' "$SERVER_CONF"
+    # AWG 2.0 cookie/transport padding: 0 is the server's default; WireSock wants them set.
+    printf 'S3 = 0\nS4 = 0\n'
     printf '\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s:%s\n' "$pub" "$4" "$ENDPOINT" "$PORT"
     # IPv6 has no server egress: capture it too so clients fall back to the tunneled IPv4.
     printf 'AllowedIPs = 0.0.0.0/0, ::/0\nPersistentKeepalive = 25\n'
+    # WireSock reads #@ws: lines; every other client sees a comment.
+    [[ -z $APPS ]] || printf '#@ws:AllowedApps = %s\n' "$APPS"
   } > "${CLIENTS_DIR}/$1.conf"
 }
 
@@ -713,6 +730,16 @@ cmd_add() {
   write_client "$NAME" "$ip" "$priv" "$psk"
   reload
   say "Added player ${NAME} (${ip})"
+  cmd_show
+}
+
+cmd_apps() { # [Peer] is the last section, so the line goes at the end
+  [[ -n $NAME ]] || die 'Usage: gamectl apps <name> [--apps "cs2, valorant"]'
+  local f="${CLIENTS_DIR}/${NAME}.conf"
+  [[ -f $f ]] || die "No player named ${NAME}"
+  sed -i '/^#@ws:AllowedApps = /d' "$f"
+  [[ -z $APPS ]] || printf '#@ws:AllowedApps = %s\n' "$APPS" >> "$f"
+  if [[ -n $APPS ]]; then say "WireSock tunnels only: ${APPS}"; else say "WireSock tunnels all apps"; fi
   cmd_show
 }
 
@@ -743,7 +770,7 @@ cmd_show() {
   printf '\n----- %s -----\n' "$f"
   cat "$f"
   printf -- '-----\n\n'
-  say "Import ${f} into AmneziaVPN / AmneziaWG, or scan the QR code."
+  say "Import ${f} into AmneziaVPN / AmneziaWG / WireSock, or scan the QR code."
   if [[ -f $DOWNLOAD_ENV ]]; then DOWNLOAD=0 cmd_download; else cmd_qr; fi
 }
 
@@ -1050,7 +1077,7 @@ main() {
       exec > >(tee -a "$LOG_FILE") 2>&1
       if [[ ${CMD:-install} == install ]]; then do_install; else "cmd_${CMD}"; fi
       ;;
-    add | remove | show | qr | list | status | mode | repair | download | uninstall) "cmd_${CMD}" ;;
+    add | remove | show | qr | apps | list | status | mode | repair | download | uninstall) "cmd_${CMD}" ;;
     *) die "Unknown command: ${CMD} (see --help)" ;;
   esac
 }

@@ -17,6 +17,7 @@ scripts as root. Use the generators from your development environment.
 | Scaffold Flutter projects and features | [flutter-fgen](#flutter-fgen) | `fgen` |
 | Scaffold React projects and features | [react-rgen](#react-rgen) | `rgen` |
 | Check app configuration and run pre-push checks | [env-check.py and dev-check.py](#development-checks) | `python env-check.py` / `python dev-check.py` |
+| Build a Windows installer (Inno Setup or MSI) | [win-installer.bat](#win-installerbat) | `win-installer` in the build folder |
 
 See [All three on one VPS](#all-three-on-one-vps) for the DNS, n8n and
 3x-ui port layout.
@@ -261,6 +262,7 @@ bash <(curl -Ls https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/gam
 gamectl add ali       # new player: prints the .conf and a QR code
 gamectl list          # players, IPs, last handshake
 gamectl show ali | remove ali | status | uninstall
+gamectl apps ali --apps "cs2"   # WireSock (Windows): tunnel only these apps
 ```
 
 The installer asks for a **required domain** (for example `game.example.com`)
@@ -287,6 +289,24 @@ proxy. Remove an incorrect AAAA record. For unattended installs, pass
   `1.1.1.1, 8.8.8.8` (`--dns`). IPv6 is captured and dropped because this
   server only provides IPv4 egress; clients fall back to IPv4. TCP MSS is
   capped to the player MTU in both directions for HTTPS/downloads.
+- On Windows, players can use [WireSock](https://www.wiresock.net/) instead:
+  it imports the same `.conf` (it supports AmneziaWG 2.0 configs; player
+  configs carry `S3 = 0` and `S4 = 0`, the server's default padding, which
+  WireSock expects and `repair` adds to older configs). WireSock
+  can also tunnel only chosen apps, so the game uses the server and
+  everything else stays on the normal connection:
+
+  ```bash
+  gamectl add ali --apps "cs2, valorant"   # or for an existing player:
+  gamectl apps ali --apps "cs2, C:\Games\Valorant\valorant.exe"
+  gamectl apps ali                         # clear: tunnel every app again
+  ```
+
+  This adds `#@ws:AllowedApps = ...` to the player's `[Peer]`. WireSock
+  reads it, while AmneziaWG and AmneziaVPN treat it as a comment and still
+  tunnel everything; the QR code leaves it out. Use process names (`.exe`
+  optional, a name matches every process that contains it) or full paths,
+  comma-separated. Re-import the config after changing the list.
 - `--domain game.example.com` (`--endpoint` also works) uses that domain in
   every player's `Endpoint`, instead of the server's raw IP.
 - With `--download`, `add` and `show` also print an HTTPS download link.
@@ -967,3 +987,22 @@ python /path/to/my-scripts/dev-check.py ./mobile --dry-run
   and can also run `build`. For Flutter it checks formatting, runs `flutter analyze`
   and runs `flutter test` if tests exist. Use `--skip-tests` for a watch-only test
   script and `--dry-run` to see the commands first.
+
+## win-installer.bat
+
+Builds an installer for a Windows app from its build folder (for example
+`build\windows\x64\runner\Release`). Run `win-installer` inside that folder
+(add this repo to `PATH`), drop the folder on `win-installer.bat`, or
+double-click it and paste the path.
+
+It asks for the installer type (Inno Setup `.exe` or MSI), the main `.exe`,
+name, version, publisher, per-user or all-users install, and a desktop shortcut.
+Defaults come from the exe's version info and the last run. If Inno Setup or
+WiX is missing, it offers to install it with winget. MSI uses WiX 6, because
+WiX 7 refuses to build until you accept its OSMF EULA (`wix eula accept wix7`).
+
+Answers are saved in `installer.json` in the git root (or next to the build
+folder), and the installer goes to `installer-out\` beside it. Commit
+`installer.json`: its `guid` must stay the same for every release, or a new
+version installs next to the old one instead of upgrading it. Add
+`installer-out/` to `.gitignore`. The installer is not code-signed.
