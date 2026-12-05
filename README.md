@@ -8,9 +8,11 @@ scripts as root. Use the generators from your development environment.
 | --- | --- | --- |
 | Set up a 3x-ui panel and proxy configs | [3xui-setup.sh](#3xui-setupsh) | `x-ui` or re-run the setup script to add configs |
 | Tunnel an Iran server to a kharej server with BackPack | [backpack-setup.sh](#backpack-setupsh) | re-run the script for its menu, or `sudo backpack` |
+| Personal smart DNS (doctor-dns) over a BackPack tunnel, admin panel only | [doctor-dns-setup.sh](#doctor-dns-setupsh) | re-run the script for its menu |
 | Run AdGuard Home and a DNS relay | [dns-setup.sh](#dns-setupsh) | `dnsctl` |
 | Run an AmneziaWG server for gaming | [game-setup.sh](#game-setupsh) | `gamectl` |
 | Run n8n on a VPS, Linux desktop or WSL | [n8n-setup.sh](#n8n-setupsh) | `n8nctl` |
+| Run a mail server (Mailu + Roundcube webmail) | `mailu-setup.sh <domain>` (see the script's header and `--help`) | `mailuctl` |
 | Deploy a static frontend | [front-deploy.sh](#front-deploysh--front-updatesh) | `front-update` |
 | Deploy a Node.js or Django backend | [back-deploy.sh](#back-deploysh--back-updatesh) | `back-update` |
 | Diagnose a VPS or check download mirrors | [vps-check.sh and mirror-check.sh](#server-and-mirror-checks) | `bash vps-check.sh` / `bash mirror-check.sh` |
@@ -127,6 +129,45 @@ Besides adding the configs, the script changes three panel settings: link
 names come from Hosts (`remarkTemplate` = `{{HOST}}`), the JSON subscription
 is turned on, and the subscription gets the panel certificate when it has
 none. The panel database is backed up first to `/etc/x-ui/x-ui.db.bak-pro-*`.
+
+## doctor-dns-setup.sh
+
+Personal [doctor-dns](https://github.com/mehdi047/doctor-dns): a smart DNS on
+the Iran server whose sanctioned sites go out through the kharej over a
+BackPack tunnel. No customers: nobody signs up or registers an IP, the relay's
+customer panel (8443) is closed, and only the admin panel on the kharej stays.
+
+Run it on the **Iran** server. It logs in to the kharej over SSH (root
+password asked once), installs the exit and the admin panel there, the relay
+here, and prints the DNS to set on your devices and the admin login.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/doctor-dns-setup.sh
+sudo bash doctor-dns-setup.sh --kharej-domain panel.example.com --domain dns.example.com <kharej-ip>
+```
+
+Iran / GitHub blocked (ghfast.top mirror):
+
+```bash
+curl -fsSLO https://ghfast.top/https://raw.githubusercontent.com/FarzinNs83/my-scripts/main/doctor-dns-setup.sh
+sudo bash doctor-dns-setup.sh --kharej-domain panel.example.com --domain dns.example.com <kharej-ip>
+```
+
+- `--kharej-domain` (required): A record -> kharej, for the admin panel.
+- `--domain` (optional): A record -> Iran, for DoH (`https://<domain>/dns-query`)
+  and DoT / Android Private DNS. Without it you get plain DNS on the Iran IP.
+- `--transport` (default `stealth`). The tunnel port (Iran), the sync API and
+  the admin panel ports (kharej) are picked free from 8444, 8449 and 9450;
+  `--tunnel-port`, `--api-port`, `--admin-port` set them.
+- 8443 stays yours on both servers: the kharej's tunnel traffic to its own
+  127.0.0.1:8443 is port forwarded to the sync API, and the relay's customer
+  panel listens on loopback only. 80 and 443 must be free on both servers;
+  the script checks every port doctor-dns needs before it installs anything.
+
+Re-run it for the menu: update both servers, show the DNS and login again, or
+uninstall. Update with this script, not only the panel's GitHub button.
+
+⚠️ The DNS answers anyone who knows the Iran IP. Keep it to yourself.
 
 ## backpack-setup.sh
 

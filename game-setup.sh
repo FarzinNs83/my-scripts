@@ -376,7 +376,7 @@ install_awg() {
     [[ $(systemd-detect-virt 2> /dev/null) != @(openvz|lxc|lxc-libvirt) ]] &&
       apt-cache policy linux-headers-generic 2> /dev/null | grep -q 'Candidate: [0-9]' &&
       die "The headers for the running kernel $(uname -r) are no longer in the archive. Upgrade the kernel and reboot, then run this again: apt-get install -y linux-generic && reboot"
-    die "Could not install linux-headers-$(uname -r). AmneziaWG needs a KVM/dedicated VPS with its distribution kernel (not OpenVZ/LXC)."
+    die "Could not install linux-headers-$(uname -r). Check that apt has the -updates and -security pockets (apt-cache policy linux-headers-generic), then: apt-get install -y linux-generic && reboot. AmneziaWG needs a KVM/dedicated VPS with its distribution kernel (not OpenVZ/LXC)."
   fi
   curl -fsI --max-time 15 "${PPA_URL}/dists/${suite}/Release" > /dev/null 2>&1 || suite=noble # newest release not in the PPA yet
   say "Adding the AmneziaWG PPA (${suite})"
